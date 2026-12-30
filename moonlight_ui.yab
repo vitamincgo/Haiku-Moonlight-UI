@@ -1,0 +1,299 @@
+#!/boot/system/bin/yab
+//
+// Moonlight UI - Graphical launcher and LAN server scanner for Moonlight Embedded
+// Copyright (c) 2026 Brandon Sego
+// Distributed under the terms of the MIT License.
+//
+
+dim appNames$(100)
+appNames$(0) = "Desktop"
+
+// Open main window (x1=100, y1=60, x2=560, y2=695 -> 460px wide x 635px tall)
+WINDOW OPEN 100, 60, 560, 725, "MainWin", "Moonlight Launcher"
+WINDOW SET "MainWin", "Flags", "Not-Resizable, Not-Zoomable"
+
+// Discovery & Pairing Section
+TEXT 20, 18, "LblDisc", "Discovered Hosts:", "MainWin"
+BUTTON 245, 12, 335, 36, "BtnScan", "Scan LAN", "MainWin"
+BUTTON 342, 12, 430, 36, "BtnPair", "Pair Host", "MainWin"
+LISTBOX 20, 42 TO 430, 112, "LstServers", 1, "MainWin"
+LISTBOX ADD "LstServers", "Click 'Scan LAN' to find servers..."
+
+// Host & App Inputs
+TEXT 20, 137, "LblHost", "Host IP / Name:", "MainWin"
+TEXTCONTROL 135, 133 TO 430, 153, "TxtHost", "", "127.0.0.1", "MainWin"
+
+TEXT 20, 167, "LblApp", "App / Game:", "MainWin"
+DROPBOX 135, 163 TO 355, 187, "DropApp", "", "MainWin"
+appNames$(0) = "Desktop"
+        DROPBOX ADD "DropApp", "Desktop"
+DROPBOX SELECT "DropApp", 1
+BUTTON 362, 161, 430, 186, "BtnApps", "Refresh", "MainWin"
+
+// Resolution & FPS
+TEXT 20, 203, "LblRes", "Resolution:", "MainWin"
+DROPBOX 135, 199 TO 355, 223, "DropRes", "", "MainWin"
+DROPBOX ADD "DropRes", "QuarterRes (960x540)"
+DROPBOX ADD "DropRes", "720p (1280x720)"
+DROPBOX ADD "DropRes", "Laptop (1366x768)"
+DROPBOX ADD "DropRes", "1080p (1920x1080)"
+DROPBOX ADD "DropRes", "1440p (2560x1440)"
+DROPBOX ADD "DropRes", "4K (3840x2160)"
+DROPBOX ADD "DropRes", "Custom"
+DROPBOX SELECT "DropRes", 2
+
+TEXT 300, 203, "LblFPS", "FPS:", "MainWin"
+DROPBOX 340, 199 TO 430, 223, "DropFPS", "", "MainWin"
+DROPBOX ADD "DropFPS", "30"
+DROPBOX ADD "DropFPS", "50"
+DROPBOX ADD "DropFPS", "60"
+DROPBOX ADD "DropFPS", "Custom"
+DROPBOX SELECT "DropFPS", 3
+
+// Custom Width & Height + Custom FPS on the same row
+TEXT 20, 237, "LblCust", "Custom W x H:", "MainWin"
+TEXTCONTROL 135, 233 TO 195, 253, "TxtWidth", "", "800", "MainWin"
+TEXT 201, 237, "LblX", "x", "MainWin"
+TEXTCONTROL 214, 233 TO 274, 253, "TxtHeight", "", "600", "MainWin"
+
+TEXT 292, 237, "LblCustFPS", "Custom FPS:", "MainWin"
+TEXTCONTROL 362, 233 TO 430, 253, "TxtFPS", "", "120", "MainWin"
+
+
+// Bitrate & Codec
+TEXT 20, 271, "LblBit", "Bitrate (Kbps):", "MainWin"
+TEXTCONTROL 135, 267 TO 225, 287, "TxtBitrate", "", "20000", "MainWin"
+
+TEXT 245, 271, "LblCodec", "Codec:", "MainWin"
+DROPBOX 300, 267 TO 430, 291, "DropCodec", "", "MainWin"
+DROPBOX ADD "DropCodec", "auto"
+DROPBOX ADD "DropCodec", "h264"
+DROPBOX ADD "DropCodec", "h265"
+DROPBOX ADD "DropCodec", "av1"
+DROPBOX SELECT "DropCodec", 2
+
+// Checkboxes for Flags (initial defaults)
+optWindowed = 1
+optLocalAudio = 0
+optNoSops = 0
+optQuitAfter = 1
+optViewOnly = 0
+
+CHECKBOX 20, 310, "ChkWindowed", "Windowed Mode (-windowed)", optWindowed, "MainWin"
+CHECKBOX 20, 337, "ChkLocalAudio", "Host Audio Only (-localaudio)", optLocalAudio, "MainWin"
+CHECKBOX 20, 364, "ChkNoSops", "Disable Game Optimizations (-nosops)", optNoSops, "MainWin"
+CHECKBOX 20, 391, "ChkQuitAfter", "Quit App on Exit (-quitappafter)", optQuitAfter, "MainWin"
+CHECKBOX 20, 418, "ChkViewOnly", "View-Only Mode (-viewonly)", optViewOnly, "MainWin"
+
+// Extra Custom Flags
+TEXT 20, 453, "LblExtra", "Extra Flags:", "MainWin"
+TEXTCONTROL 135, 449 TO 430, 469, "TxtExtra", "", "", "MainWin"
+
+// Buttons 35px in height
+BUTTON 20, 495, 270, 560, "BtnLaunch", "Launch Stream", "MainWin"
+BUTTON 295, 495, 430, 560, "BtnQuit", "Close", "MainWin"
+
+// Live Command Preview at the Very Bottom
+TEXT 20, 595, "LblPreview", "Command Preview:", "MainWin"
+TEXTCONTROL 20, 610 TO 430, 592, "TxtPreview", "", "", "MainWin"
+
+// Footer Copyright
+DRAW SET "Noto Sans,Regular,9", "MainWin"
+DRAW TEXT 20, 650, "Moonlight UI v1.0.0 - Copyright (c) 2026 Brandon Sego", "MainWin"
+DRAW SET "system-plain", "MainWin"
+
+sub RefreshApps()
+    local host$, listOut$, line$, numLines, k, dotPos
+    host$ = trim$(TEXTCONTROL GET$("TxtHost"))
+    if (host$ = "") then return : endif
+
+    DROPBOX CLEAR "DropApp"
+    DROPBOX ADD "DropApp", "Loading apps..."
+    DROPBOX SELECT "DropApp", 1
+    DRAW FLUSH "MainWin"
+
+    listOut$ = system$("moonlight list " + host$ + " 2>&1")
+    DROPBOX CLEAR "DropApp"
+
+    if (instr(lower$(listOut$), "must pair") > 0) then
+        appNames$(0) = ""
+        DROPBOX ADD "DropApp", "Pair with the PC first"
+        DROPBOX SELECT "DropApp", 1
+        return
+    endif
+
+    if (trim$(listOut$) = "") then
+        appNames$(0) = "Desktop"
+        DROPBOX ADD "DropApp", "Desktop"
+        DROPBOX SELECT "DropApp", 1
+        return
+    endif
+
+    dim appLines$(1)
+    appCount = 0
+    numLines = split(listOut$, appLines$(), chr$(10))
+    for k = 1 to numLines
+        line$ = trim$(appLines$(k))
+        if (line$ <> "" and instr(line$, "Searching") = 0 and instr(line$, "Connect") = 0) then
+            dotPos = instr(line$, ". ")
+            if (dotPos > 0 and dotPos <= 4) then
+                line$ = trim$(mid$(line$, dotPos + 2))
+            endif
+            appNames$(appCount) = line$
+            appCount = appCount + 1
+            DROPBOX ADD "DropApp", line$
+        endif
+    next k
+    DROPBOX SELECT "DropApp", 1
+end sub
+
+
+
+// Command Builder Function (for live preview & launch)
+sub BuildCommand$()
+    local c$, resIdx, w$, h$, fpsIdx, bit$, codecIdx, app$, extra$, host$
+    c$ = "moonlight stream"
+
+    // Resolution (1-based indices)
+    resIdx = DROPBOX GET("DropRes")
+    if (resIdx = 0) then c$ = c$ + " -width 960 -height 540" : endif
+    if (resIdx = 1) then c$ = c$ + " -720" : endif
+    if (resIdx = 2) then c$ = c$ + " -width 1366 -height 768" : endif
+    if (resIdx = 3) then c$ = c$ + " -1080" : endif
+    if (resIdx = 4) then c$ = c$ + " -width 2560 -height 1440" : endif
+    if (resIdx = 5) then c$ = c$ + " -4k" : endif
+    if (resIdx = 6) then
+        w$ = trim$(TEXTCONTROL GET$("TxtWidth"))
+        h$ = trim$(TEXTCONTROL GET$("TxtHeight"))
+        if (w$ <> "" and h$ <> "") then c$ = c$ + " -width " + w$ + " -height " + h$ : endif
+    endif
+
+	// FPS (1=30, 2=50, 3=60, 4=Custom)
+	fpsIdx = DROPBOX GET("DropFPS")
+    if (fpsIdx = 0) then c$ = c$ + " -fps 30" : endif
+    if (fpsIdx = 1) then c$ = c$ + " -fps 50" : endif
+    if (fpsIdx = 2) then c$ = c$ + " -fps 60" : endif
+    if (fpsIdx = 3) then
+        customFps$ = trim$(TEXTCONTROL GET$("TxtFPS"))
+        if (customFps$ <> "") then c$ = c$ + " -fps " + customFps$ : endif
+    endif
+
+
+    // Bitrate
+    bit$ = trim$(TEXTCONTROL GET$("TxtBitrate"))
+    if (bit$ <> "") then c$ = c$ + " -bitrate " + bit$ : endif
+
+    // Codec (0=auto, 1=h264, 2=h265, 3=av1)
+    codecIdx = DROPBOX GET("DropCodec")
+    if (codecIdx = 1) then c$ = c$ + " -codec h264" : endif
+    if (codecIdx = 2) then c$ = c$ + " -codec h265" : endif
+    if (codecIdx = 3) then c$ = c$ + " -codec av1" : endif
+
+    // App Name
+    appIdx = DROPBOX GET("DropApp")
+    if (appIdx >= 0) then app$ = trim$(appNames$(appIdx)) : endif
+    if (app$ <> "" and app$ <> "Loading apps..." and app$ <> "Pair with the PC first") then c$ = c$ + " -app \"" + app$ + "\"" : endif
+
+    // Checkboxes
+    if (optWindowed = 1) then c$ = c$ + " -windowed" : endif
+    if (optLocalAudio = 1) then c$ = c$ + " -localaudio" : endif
+    if (optNoSops = 1) then c$ = c$ + " -nosops" : endif
+    if (optQuitAfter = 1) then c$ = c$ + " -quitappafter" : endif
+    if (optViewOnly = 1) then c$ = c$ + " -viewonly" : endif
+
+    // Extra Flags
+    extra$ = trim$(TEXTCONTROL GET$("TxtExtra"))
+    if (extra$ <> "") then c$ = c$ + " " + extra$ : endif
+
+    // Host
+    host$ = trim$(TEXTCONTROL GET$("TxtHost"))
+    if (host$ <> "") then c$ = c$ + " " + host$ : endif
+
+    return c$
+end sub
+
+// Set initial preview text
+TEXTCONTROL SET "TxtPreview", BuildCommand$()
+
+// Event Loop
+dim msg$(1)
+while(not quitting)
+    n = token(message$, msg$(), "|")
+    for i = 1 to n
+        if (msg$(i) = "BtnQuit" or msg$(i) = "MainWin:_QuitRequested") then
+            quitting = true
+        endif
+
+        if (msg$(i) = "BtnScan") then
+            LISTBOX CLEAR "LstServers"
+            LISTBOX ADD "LstServers", "Scanning..."
+            DRAW FLUSH "MainWin"
+            scanOut$ = system$("echo aW1wb3J0IGNvbmN1cnJlbnQuZnV0dXJlcywgcmUsIHNvY2tldCwgc3VicHJvY2VzcywgdXJsbGliLnJlcXVlc3QsIHhtbC5ldHJlZS5FbGVtZW50VHJlZSBhcyBFVApvdXQgPSBzdWJwcm9jZXNzLmNoZWNrX291dHB1dChbImlmY29uZmlnIl0sIHRleHQ9VHJ1ZSkKc3VicyA9IHNvcnRlZCh7cyBmb3IgcyBpbiByZS5maW5kYWxsKHIiaW5ldCBhZGRyOlxzKihcZCtcLlxkK1wuXGQrKVwuXGQrIiwgb3V0KSBpZiBub3Qgcy5zdGFydHN3aXRoKCIxMjcuIil9KQpkZWYgcChpcCk6CiAgICB0cnk6CiAgICAgICAgc29ja2V0LmNyZWF0ZV9jb25uZWN0aW9uKChpcCwgNDc5ODkpLCAwLjMpLmNsb3NlKCkKICAgICAgICByID0gRVQuZnJvbXN0cmluZyh1cmxsaWIucmVxdWVzdC51cmxvcGVuKCJodHRwOi8vIiArIGlwICsgIjo0Nzk4OS9zZXJ2ZXJpbmZvIiwgdGltZW91dD0xLjApLnJlYWQoKSkKICAgICAgICByZXR1cm4gci5maW5kdGV4dCgiaG9zdG5hbWUiLCBpcCkgKyAifCIgKyBpcCArICJ8IiArIHIuZmluZHRleHQoInN0YXRlIiwgIiIpCiAgICBleGNlcHQgRXhjZXB0aW9uOgogICAgICAgIHJldHVybiBOb25lCmlwcyA9IFtzICsgIi4iICsgc3RyKGkpIGZvciBzIGluIHN1YnMgZm9yIGkgaW4gcmFuZ2UoMSwgMjU1KV0KcmVzID0gW3ggZm9yIHggaW4gY29uY3VycmVudC5mdXR1cmVzLlRocmVhZFBvb2xFeGVjdXRvcig2NCkubWFwKHAsIGlwcykgaWYgeF0KcHJpbnQoIlxuIi5qb2luKHJlcykpCg== | base64 -d | python3")
+            LISTBOX CLEAR "LstServers"
+            if (trim$(scanOut$) = "") then
+                LISTBOX ADD "LstServers", "No Sunshine / GameStream servers found"
+            else
+                dim lines$(1)
+                numLines = split(scanOut$, lines$(), chr$(10))
+                for j = 1 to numLines
+                    if (trim$(lines$(j)) <> "") then LISTBOX ADD "LstServers", trim$(lines$(j)) : endif
+                next j
+            endif
+        endif
+
+        if (left$(msg$(i), 11) = "LstServers:") then
+            sel = LISTBOX GET "LstServers"
+            if (sel > 0) then
+                item$ = LISTBOX GET$ "LstServers", sel
+                p1 = instr(item$, "|")
+                p2 = instr(item$, "|", p1 + 1)
+                if (p1 > 0 and p2 > p1) then
+                    TEXTCONTROL SET "TxtHost", mid$(item$, p1 + 1, p2 - p1 - 1)
+                    RefreshApps()
+                endif
+            endif
+        endif
+
+        if (msg$(i) = "BtnApps") then
+            RefreshApps()
+        endif
+
+        if (msg$(i) = "BtnPair") then
+            host$ = trim$(TEXTCONTROL GET$("TxtHost"))
+            if (host$ <> "") then
+                system("Terminal /bin/sh -c 'moonlight pair " + host$ + "; read -p \"Done. Press Enter...\"' &")
+            endif
+        endif
+
+        // Track Checkbox state changes
+        if (msg$(i) = "ChkWindowed:ON") then optWindowed = 1 : endif
+        if (msg$(i) = "ChkWindowed:OFF") then optWindowed = 0 : endif
+        if (msg$(i) = "ChkLocalAudio:ON") then optLocalAudio = 1 : endif
+        if (msg$(i) = "ChkLocalAudio:OFF") then optLocalAudio = 0 : endif
+        if (msg$(i) = "ChkNoSops:ON") then optNoSops = 1 : endif
+        if (msg$(i) = "ChkNoSops:OFF") then optNoSops = 0 : endif
+        if (msg$(i) = "ChkQuitAfter:ON") then optQuitAfter = 1 : endif
+        if (msg$(i) = "ChkQuitAfter:OFF") then optQuitAfter = 0 : endif
+        if (msg$(i) = "ChkViewOnly:ON") then optViewOnly = 1 : endif
+        if (msg$(i) = "ChkViewOnly:OFF") then optViewOnly = 0 : endif
+
+        if (msg$(i) = "BtnLaunch") then
+            host$ = trim$(TEXTCONTROL GET$("TxtHost"))
+            if (host$ = "") then
+                dummy = ALERT "Please enter a Host IP or Name first!", "OK", "", "", "warning"
+            else
+                cmd$ = BuildCommand$()
+                fullCmd$ = "Terminal /bin/sh -c '" + cmd$ + "; echo \"\"; read -p \"Stream ended. Press Enter to close...\"' &"
+                system(fullCmd$)
+            endif
+        endif
+
+        // Refresh live command preview whenever any control changes
+        if (left$(msg$(i), 10) <> "TxtPreview") then
+            TEXTCONTROL SET "TxtPreview", BuildCommand$()
+        endif
+    next i
+    sleep 0.05
+wend
+
+WINDOW CLOSE "MainWin"
